@@ -11,6 +11,8 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem("fixlens-scans") || "[]"); } catch { return []; }
   });
   const [analysis, setAnalysis] = useState("");
+  const [modelUsed, setModelUsed] = useState("");
+  const [fallbackUsed, setFallbackUsed] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -19,12 +21,12 @@ export default function App() {
     if (!f.type.startsWith("image/")) return alert("Choose an image file.");
     if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return alert("Choose a JPEG, PNG, or WEBP image.");
     if (f.size > 3 * 1024 * 1024) return alert("Choose an image under 3 MB.");
-    setFile(f); setPreview(URL.createObjectURL(f)); setAnalysis(""); setError(""); setPage("AI Scanner");
+    setFile(f); setPreview(URL.createObjectURL(f)); setAnalysis(""); setModelUsed(""); setFallbackUsed(false); setError(""); setPage("AI Scanner");
   };
 
   const runAnalysis = async () => {
     if (!file) return;
-    setLoading(true); setError(""); setAnalysis("");
+    setLoading(true); setError(""); setAnalysis(""); setModelUsed(""); setFallbackUsed(false);
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -44,6 +46,8 @@ export default function App() {
       if (!response.ok) throw new Error(data.error || "Image analysis failed.");
       const report = String(data.analysis || "");
       setAnalysis(report);
+      setModelUsed(String(data.model || "Gemini"));
+      setFallbackUsed(Boolean(data.fallbackUsed));
       const next = [{ name: file.name, date: new Date().toLocaleString(), analysis: report }, ...scans].slice(0, 20);
       setScans(next);
       localStorage.setItem("fixlens-scans", JSON.stringify(next));
@@ -70,7 +74,7 @@ export default function App() {
         </>}
         {page === "AI Scanner" && <div className="panel"><h3>Visual inspection</h3><p className="muted">Upload a clear image of the item you want to inspect.</p>{!preview ? <button className="drop" onClick={() => input.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}}><UploadCloud size={34}/><b>Drop an image here or browse</b><small>PNG, JPG, WEBP · Up to 3 MB</small></button> : <div className="preview"><img src={preview} alt="Selected inspection preview"/><div><b>{file?.name}</b><p className="muted">{((file?.size || 0)/1024/1024).toFixed(2)} MB</p><p className="safe"><ShieldCheck size={16}/> Image passed basic upload checks</p><button className="primary" disabled={loading} onClick={runAnalysis}>{loading ? <><LoaderCircle className="spin"/> Analyzing image…</> : <>Analyze with AI <ArrowUpRight size={16}/></>}</button><button className="secondary" disabled={loading} onClick={()=>{setFile(null);setPreview("");setAnalysis("");setError("");}}>Remove image</button></div></div>}{input && <input ref={input} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>selectFile(e.target.files?.[0])}/>}
           {error && <div className="error"><AlertTriangle size={17}/><span>{error}</span></div>}
-          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">GEMINI VISION REPORT</p><h3>Inspection findings</h3></div><span>AI ANALYSIS</span></div><pre>{analysis}</pre><p className="reportFoot">AI-generated visual guidance can be inaccurate. It is not a substitute for professional inspection.</p></div>}
+          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">GEMINI VISION REPORT</p><h3>Inspection findings</h3><small className="muted">Model: {modelUsed}{fallbackUsed ? " · Automatic fallback used" : " · Primary model"}</small></div><span>AI ANALYSIS</span></div><pre>{analysis}</pre><p className="reportFoot">AI-generated visual guidance can be inaccurate. It is not a substitute for professional inspection.</p></div>}
         </div>}
         {page === "Repair Assistant" && <div className="panel"><h3><Wrench/> Repair Assistant</h3><div className="notice"><b>Safety first</b><p>Disconnect power before inspecting electrical equipment. For hazardous, pressurized, or high-voltage systems, contact a qualified technician.</p></div><p className="muted">Run an image inspection first. Context-aware repair conversation will be added in a later phase.</p><button className="primary" onClick={()=>setPage("AI Scanner")}>Open AI Scanner</button></div>}
         {page === "Scan History" && <div className="panel"><h3>Inspection history</h3>{scans.map((s,i)=><details className="historyItem" key={i}><summary><ImageIcon size={17}/><b>{s.name}</b><small>{s.date}</small></summary>{s.analysis && <pre>{s.analysis}</pre>}</details>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
