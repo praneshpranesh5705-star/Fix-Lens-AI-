@@ -14,12 +14,12 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
     return res.status(415).json({ error: "Only JPEG, PNG, and WEBP images are supported." });
   }
-  if (imageBase64.length > 7_000_000) {
-    return res.status(413).json({ error: "Image is too large for this endpoint. Choose an image under 4 MB." });
+  if (imageBase64.length > 4_200_000) {
+    return res.status(413).json({ error: "Image is too large for this endpoint. Choose an image under 3 MB." });
   }
 
   try {
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
       {
