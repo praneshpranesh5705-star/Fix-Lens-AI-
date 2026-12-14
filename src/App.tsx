@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { Activity, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench } from "lucide-react";
+import { Activity, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle } from "lucide-react";
 
-type Scan = { name: string; date: string };
+type Scan = { name: string; date: string; analysis?: string };
 export default function App() {
   const input = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState("Overview");
@@ -10,18 +10,48 @@ export default function App() {
   const [scans, setScans] = useState<Scan[]>(() => {
     try { return JSON.parse(localStorage.getItem("fixlens-scans") || "[]"); } catch { return []; }
   });
-  const [demo, setDemo] = useState(false);
+  const [analysis, setAnalysis] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
   const selectFile = (f?: File) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) return alert("Choose an image file.");
-    if (f.size > 10 * 1024 * 1024) return alert("Image must be under 10 MB.");
-    setFile(f); setPreview(URL.createObjectURL(f)); setDemo(false); setPage("AI Scanner");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return alert("Choose a JPEG, PNG, or WEBP image.");
+    if (f.size > 4 * 1024 * 1024) return alert("Choose an image under 4 MB.");
+    setFile(f); setPreview(URL.createObjectURL(f)); setAnalysis(""); setError(""); setPage("AI Scanner");
   };
-  const saveDemo = () => {
+
+  const runAnalysis = async () => {
     if (!file) return;
-    const next = [{ name: file.name, date: new Date().toLocaleString() }, ...scans].slice(0, 20);
-    setScans(next); localStorage.setItem("fixlens-scans", JSON.stringify(next)); setDemo(true);
+    setLoading(true); setError(""); setAnalysis("");
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const value = String(reader.result || "");
+          resolve(value.split(",")[1] || "");
+        };
+        reader.onerror = () => reject(new Error("Could not read this image."));
+        reader.readAsDataURL(file);
+      });
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64, mimeType: file.type })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Image analysis failed.");
+      const report = String(data.analysis || "");
+      setAnalysis(report);
+      const next = [{ name: file.name, date: new Date().toLocaleString(), analysis: report }, ...scans].slice(0, 20);
+      setScans(next);
+      localStorage.setItem("fixlens-scans", JSON.stringify(next));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+    } finally { setLoading(false); }
   };
+
   return <div className="shell">
     <aside className="sidebar">
       <div className="brand"><span className="brandIcon"><ScanLine/></span><div><b>fixlens<span>ai</span></b><small>VISUAL INTELLIGENCE</small></div></div>
@@ -35,14 +65,17 @@ export default function App() {
         <div className="heading"><div><p className="eyebrow">FIXLENS CONTROL CENTER</p><h1>{page === "Overview" ? "See the problem." : page}</h1><p className="muted">Visual diagnostics, intelligent insights, and repair workflows.</p></div><button className="primary" onClick={() => setPage("AI Scanner")}>New scan <ArrowUpRight size={16}/></button></div>
         {page === "Overview" && <>
           <div className="hero"><div><span className="chip">✦ YOUR AI WORKSPACE</span><h2>Understand the risk.<br/><em>Fix it smarter.</em></h2><p>Bring visual inspections and repair workflows into one focused workspace.</p><button className="light" onClick={() => setPage("AI Scanner")}>Start an inspection <ArrowUpRight size={16}/></button></div><div className="orb"><ScanLine size={64}/></div></div>
-          <div className="stats"><article><small>Total scans</small><strong>{scans.length}</strong><span>Saved in this browser</span></article><article><small>Reports generated</small><strong>{demo ? 1 : 0}</strong><span>Demo workspace</span></article><article><small>System status</small><strong>Ready</strong><span>AI provider not connected</span></article></div>
+          <div className="stats"><article><small>Total scans</small><strong>{scans.length}</strong><span>Saved in this browser</span></article><article><small>AI reports</small><strong>{scans.filter(s=>s.analysis).length}</strong><span>Reports saved locally</span></article><article><small>System status</small><strong>Ready</strong><span>Gemini API connection</span></article></div>
           <div className="panel"><h3>Recent activity</h3>{scans.slice(0,4).map((s,i)=><p className="scanrow" key={i}><ImageIcon size={18}/><b>{s.name}</b><small>{s.date}</small></p>)}{!scans.length && <p className="muted">No scans yet. Start by uploading an image.</p>}</div>
         </>}
-        {page === "AI Scanner" && <div className="panel"><h3>Visual inspection</h3><p className="muted">Upload a clear image of the item you want to inspect.</p>{!preview ? <button className="drop" onClick={() => input.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}}><UploadCloud size={34}/><b>Drop an image here or browse</b><small>PNG, JPG, WEBP · Up to 10 MB</small></button> : <div className="preview"><img src={preview}/><div><b>{file?.name}</b><p className="muted">{((file?.size || 0)/1024/1024).toFixed(2)} MB</p><p className="safe"><ShieldCheck size={16}/> Image passed basic upload checks</p><button className="primary" onClick={saveDemo}>Create demo report</button><button className="secondary" onClick={()=>{setFile(null);setPreview("");setDemo(false);}}>Remove image</button></div></div>}{demo && <div className="notice"><b>Demo report created.</b><p>This is a workflow demonstration only. It does not analyze the image. Real vision AI will be connected in Phase 2.</p></div>}<input ref={input} hidden type="file" accept="image/*" onChange={e=>selectFile(e.target.files?.[0])}/></div>}
-        {page === "Repair Assistant" && <div className="panel"><h3><Wrench/> Repair Assistant</h3><div className="notice"><b>Safety first</b><p>Disconnect power before inspecting electrical equipment. For hazardous, pressurized, or high-voltage systems, contact a qualified technician.</p></div><p className="muted">Run an image inspection first. AI-guided repair recommendations will be enabled after the vision service is integrated.</p><button className="primary" onClick={()=>setPage("AI Scanner")}>Open AI Scanner</button></div>}
-        {page === "Scan History" && <div className="panel"><h3>Inspection history</h3>{scans.map((s,i)=><p className="scanrow" key={i}><ImageIcon size={18}/><b>{s.name}</b><small>{s.date}</small></p>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
+        {page === "AI Scanner" && <div className="panel"><h3>Visual inspection</h3><p className="muted">Upload a clear image of the item you want to inspect.</p>{!preview ? <button className="drop" onClick={() => input.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}}><UploadCloud size={34}/><b>Drop an image here or browse</b><small>PNG, JPG, WEBP · Up to 4 MB</small></button> : <div className="preview"><img src={preview} alt="Selected inspection preview"/><div><b>{file?.name}</b><p className="muted">{((file?.size || 0)/1024/1024).toFixed(2)} MB</p><p className="safe"><ShieldCheck size={16}/> Image passed basic upload checks</p><button className="primary" disabled={loading} onClick={runAnalysis}>{loading ? <><LoaderCircle className="spin"/> Analyzing image…</> : <>Analyze with AI <ArrowUpRight size={16}/></>}</button><button className="secondary" disabled={loading} onClick={()=>{setFile(null);setPreview("");setAnalysis("");setError("");}}>Remove image</button></div></div>}{input && <input ref={input} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>selectFile(e.target.files?.[0])}/>}
+          {error && <div className="error"><AlertTriangle size={17}/><span>{error}</span></div>}
+          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">GEMINI VISION REPORT</p><h3>Inspection findings</h3></div><span>AI ANALYSIS</span></div><pre>{analysis}</pre><p className="reportFoot">AI-generated visual guidance can be inaccurate. It is not a substitute for professional inspection.</p></div>}
+        </div>}
+        {page === "Repair Assistant" && <div className="panel"><h3><Wrench/> Repair Assistant</h3><div className="notice"><b>Safety first</b><p>Disconnect power before inspecting electrical equipment. For hazardous, pressurized, or high-voltage systems, contact a qualified technician.</p></div><p className="muted">Run an image inspection first. Context-aware repair conversation will be added in a later phase.</p><button className="primary" onClick={()=>setPage("AI Scanner")}>Open AI Scanner</button></div>}
+        {page === "Scan History" && <div className="panel"><h3>Inspection history</h3>{scans.map((s,i)=><details className="historyItem" key={i}><summary><ImageIcon size={17}/><b>{s.name}</b><small>{s.date}</small></summary>{s.analysis && <pre>{s.analysis}</pre>}</details>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
       </section>
-      <footer>FIXLENS AI · PHASE 1 FOUNDATION <span>BUILT FOR CLEARER DECISIONS</span></footer>
+      <footer>FIXLENS AI · PHASE 2 · GEMINI VISION <span>BUILT FOR CLEARER DECISIONS</span></footer>
     </main>
   </div>;
 }
