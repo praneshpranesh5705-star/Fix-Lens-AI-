@@ -1,7 +1,7 @@
 type RequestLike = { method?: string; body?: { imageBase64?: string; mimeType?: string } };
 type ResponseLike = { status: (code: number) => ResponseLike; json: (data: unknown) => void };
 
-const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"];
+const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
 const RETRYABLE_STATUS = new Set([404, 429, 500, 502, 503, 504]);
 
 export default async function handler(req: RequestLike, res: ResponseLike) {
