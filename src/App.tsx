@@ -91,7 +91,7 @@ export default function App() {
           {error && <div className="error"><AlertTriangle size={17}/><span>{error}</span></div>}
           {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">GEMINI VISION REPORT</p><h3>Inspection findings</h3><small className="muted">Model: {modelUsed}{fallbackUsed ? " · Automatic fallback used" : " · Primary model"}</small></div><span>AI ANALYSIS</span></div>
             {findings ? <div className="findings">
-              <div className="findingTop"><div><small>INSPECTED ASSET</small><h4>{findings.assetType || "Visual inspection"}</h4></div><div className={`severity severity-${(findings.severity || "Unable to assess").toLowerCase().replaceAll(" ", "-")}`}>{findings.severity || "Unable to assess"} severity</div></div>
+              <div className="findingTop"><div><small>INSPECTED ASSET</small><h4>{findings.assetType || "Visual inspection"}</h4></div><div className={`severity severity-${(findings.severity || "Unable to assess").toLowerCase().replace(/ /g, "-")}`}>{findings.severity || "Unable to assess"} severity</div></div>
               <div className="findingBlock"><small>VISIBLE CONDITION</small><p>{findings.visibleCondition || "No description provided."}</p></div>
               <div className="findingBlock"><small>DETECTED ISSUE</small><p><b>{findings.issueTitle || (findings.issueDetected ? "Potential issue detected" : "No clear issue detected")}</b></p></div>
               <div className="findingBlock"><small>SEVERITY REASON</small><p>{findings.severityReason || "The image alone may not be sufficient to assess risk."}</p></div>
