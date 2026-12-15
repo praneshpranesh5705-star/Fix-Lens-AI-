@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from "./lib/supabase";
 import { jsPDF } from "jspdf";
 import { Activity, ArrowRight, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle, Send, MessageCircle } from "lucide-react";
 
-type Scan = { id?: string; name: string; date: string; analysis?: string };
+type Scan = { id?: string; name: string; date: string; analysis?: string; findings?: Findings | null };
 type ChatMessage = { role: "user" | "assistant"; text: string };
 type Findings = {
   assetType?: string;
@@ -47,6 +47,7 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
 
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export default function App() {
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) { setAuthError("Could not load cloud history: " + error.message); setCloudBusy(false); return; }
-        const cloudScans = (data || []).map((row: any) => ({ id: row.id, name: row.image_name || row.asset_name || "Inspection", date: new Date(row.created_at).toLocaleString(), analysis: typeof row.report?.analysis === "string" ? row.report.analysis : JSON.stringify(row.report || {}) }));
+        const cloudScans = (data || []).map((row: any) => ({ id: row.id, name: row.image_name || row.asset_name || "Inspection", date: new Date(row.created_at).toLocaleString(), analysis: typeof row.report?.analysis === "string" ? row.report.analysis : JSON.stringify(row.report || {}), findings: row.report?.findings && typeof row.report.findings === "object" ? row.report.findings as Findings : null }));
         setScans(cloudScans);
               if (!cancelled) setCloudBusy(false);
       }, (loadError) => {
@@ -236,7 +237,7 @@ export default function App() {
       setFindings(data.findings && typeof data.findings === "object" ? data.findings as Findings : null);
       setModelUsed(String(data.model || "Gemini"));
       setFallbackUsed(Boolean(data.fallbackUsed));
-      const next = [{ name: file.name, date: new Date().toLocaleString(), analysis: report }, ...scans].slice(0, 20);
+      const next = [{ name: file.name, date: new Date().toLocaleString(), analysis: report, findings: data.findings && typeof data.findings === "object" ? data.findings as Findings : null }, ...scans].slice(0, 20);
       setScans(next);
       localStorage.setItem("fixlens-scans", JSON.stringify(next));
       await saveInspectionToCloud(report, data.findings && typeof data.findings === "object" ? data.findings as Findings : null, file.name);
@@ -301,7 +302,7 @@ export default function App() {
             {!user && <div className="guestAccess"><div className="guestDivider"><span>OR</span></div><button className="secondary guestButton" onClick={()=>{setAuthError("");setAuthNotice("");setPage("AI Scanner");}}>Continue as Guest <ArrowRight size={16}/></button><p className="muted">Use FixLens AI without creating an account. Your scans stay on this device and won't sync to the cloud.</p></div>}
           </div><div className="panel"><h3>Cloud scan history</h3><p className="muted">Sign in to keep inspection reports attached to your account. Only your account can read or delete its records.</p>{user ? <p>{cloudBusy?"Loading your saved inspections…":`${scans.length} inspection(s) loaded from your cloud history.`}</p> : <p className="muted">Your current guest scans remain in this browser until you sign in and run new scans.</p>}</div>
         </div>}
-        {page === "Scan History" && <div className="panel"><h3>Inspection history {user ? "· Cloud" : "· This device"}</h3>{cloudBusy && <p className="muted">Loading cloud history…</p>}{scans.map((s,i)=><details className="historyItem" key={s.id || i}><summary><ImageIcon size={17}/><b>{s.name}</b><small>{s.date}</small></summary>{s.analysis && <pre>{s.analysis}</pre>}{user && s.id && <button className="secondary" onClick={async()=>{const {error}=await supabase!.from("inspections").delete().eq("id",s.id).eq("user_id",user.id);if(error)setAuthError(error.message);else setScans(prev=>prev.filter(x=>x.id!==s.id));}}>Delete record</button>}</details>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
+        {page === "Scan History" && <div className="panel"><div className="historyHeading"><div><h3>Inspection history {user ? "· Cloud" : "· This device"}</h3><p className="muted">Find and reopen previous inspection reports.</p></div><span className="historyCount">{scans.length} saved</span></div><input className="historySearch" value={historySearch} onChange={e=>setHistorySearch(e.target.value)} placeholder="Search by image or asset name…"/>{cloudBusy && <p className="muted">Loading cloud history…</p>}{scans.filter(s=>(s.name+" "+(s.findings?.assetType || "")).toLowerCase().includes(historySearch.trim().toLowerCase())).map((s,i)=><article className="historyCard" key={s.id || i}><div className="historyCardTop"><div className="historyFile"><ImageIcon size={18}/><div><b>{s.name}</b><small>{s.date}</small></div></div><span className="severity">{s.findings?.severity || "Saved report"}</span></div>{s.findings?.assetType && <p className="muted historyAsset">{s.findings.assetType}{s.findings.issueTitle ? " · " + s.findings.issueTitle : ""}</p>}<div className="historyActions"><button className="primary" onClick={()=>{setAnalysis(s.analysis || "");setFindings(s.findings || null);setPreview("");setFile(null);setError("");setPage("AI Scanner");}}>Open report <ArrowUpRight size={14}/></button>{user && s.id && <button className="secondary" onClick={async()=>{const {error}=await supabase!.from("inspections").delete().eq("id",s.id).eq("user_id",user.id);if(error)setAuthError(error.message);else setScans(prev=>prev.filter(x=>x.id!==s.id));}}>Delete</button>}</div></article>)}{!scans.length && <p className="muted">No saved scans yet. Your completed inspections will appear here.</p>}{scans.length>0 && !scans.some(s=>(s.name+" "+(s.findings?.assetType || "")).toLowerCase().includes(historySearch.trim().toLowerCase())) && <p className="muted">No inspections match your search.</p>}</div>}
       </section>
       <footer>FIXLENS AI · PHASE 2 · GEMINI VISION <span>BUILT FOR CLEARER DECISIONS</span></footer>
     </main>
