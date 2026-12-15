@@ -31,10 +31,14 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       role: "user",
       parts: [
         { inlineData: { mimeType, data: imageBase64 } },
-        { text: "You are FixLens AI, a cautious visual troubleshooting assistant. Inspect only what is visibly supported by this image. Return a useful report with these headings: 1) What I can see 2) Possible issue (state uncertainty) 3) Risk level (Low/Medium/High/Unable to assess, with reason) 4) Possible causes (clearly label as possibilities) 5) Recommended next steps 6) Safety note. Do not claim certainty from an image alone, do not invent measurements or hidden faults, and do not instruct users to perform dangerous electrical, structural, automotive, gas, pressure, or medical repairs. Recommend a qualified professional for high-risk situations. If the image does not show a clear problem, say so." }
+        { text: "You are FixLens AI, a cautious visual inspection assistant. Inspect only what is visibly supported by the image. Return ONLY valid JSON with this exact shape: {"assetType":"short asset or object name","visibleCondition":"brief description of visible condition","issueDetected":true,"issueTitle":"short issue name or No clear issue detected","severity":"Low|Medium|High|Unable to assess","severityReason":"why this level was chosen","evidence":["visible evidence 1","visible evidence 2"],"possibleCauses":["possible cause 1"],"recommendedActions":["safe next step 1","safe next step 2"],"professionalHelp":"when a qualified professional is needed","safetyNote":"relevant safety warning"}. If no clear defect is visible, set issueDetected to false, severity to "Unable to assess", and explain that in visibleCondition and severityReason. Never invent measurements, hidden faults, costs, or certainty. Do not provide instructions for dangerous electrical, structural, automotive, gas, pressure, or medical repairs. For high-risk situations, advise a qualified professional. Keep every field concise and evidence-based." }
       ]
     }],
-    generationConfig: { temperature: 0.25, maxOutputTokens: 1200 }
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 1600,
+      responseMimeType: "application/json"
+    }
   };
 
   const failures: string[] = [];
@@ -66,8 +70,18 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         if (index < models.length - 1) continue;
         return res.status(502).json({ error: "All configured Gemini models returned an empty response.", attemptedModels: models });
       }
+      let findings: Record<string, unknown> | null = null;
+      try {
+        const parsed = JSON.parse(analysis);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) findings = parsed;
+      } catch {
+        failures.push(`${model}: Response was not valid JSON.`);
+        if (index < models.length - 1) continue;
+        return res.status(502).json({ error: "The AI returned an unreadable inspection report. Please try again.", attemptedModels: models });
+      }
       return res.status(200).json({
         analysis,
+        findings,
         model,
         fallbackUsed: index > 0,
         attemptedModels: models.slice(0, index + 1)
