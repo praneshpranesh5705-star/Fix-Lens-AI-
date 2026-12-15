@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { Activity, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle, Send, MessageCircle } from "lucide-react";
 
 type Scan = { name: string; date: string; analysis?: string };
-type ChatMessage = { role: "user" | "assistant"; text: string };\ntype Findings = {
+type ChatMessage = { role: "user" | "assistant"; text: string };
+type Findings = {
   assetType?: string;
   visibleCondition?: string;
   issueDetected?: boolean;
@@ -29,7 +30,11 @@ export default function App() {
   const [modelUsed, setModelUsed] = useState("");
   const [fallbackUsed, setFallbackUsed] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);\n  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);\n  const [chatInput, setChatInput] = useState("");\n  const [chatLoading, setChatLoading] = useState(false);\n  const [chatError, setChatError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
 
   const selectFile = (f?: File) => {
     if (!f) return;
@@ -39,7 +44,21 @@ export default function App() {
     setFile(f); setPreview(URL.createObjectURL(f)); setAnalysis(""); setFindings(null); setModelUsed(""); setFallbackUsed(false); setError(""); setPage("AI Scanner");
   };
 
-  const sendRepairMessage = async () => {\n    const message = chatInput.trim();\n    if (!message || chatLoading) return;\n    const nextMessages = [...chatMessages, { role: "user" as const, text: message }];\n    setChatMessages(nextMessages); setChatInput(""); setChatError(""); setChatLoading(true);\n    try {\n      const response = await fetch("/api/repair-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history: chatMessages.slice(-8), findings }) });\n      const data = await response.json();\n      if (!response.ok) throw new Error(data.error || "The repair assistant could not respond.");\n      setChatMessages([...nextMessages, { role: "assistant", text: String(data.reply || "I could not prepare a response.") }]);\n    } catch (e) { setChatError(e instanceof Error ? e.message : "Please try again."); }\n    finally { setChatLoading(false); }\n  };\n\n  const runAnalysis = async () => {
+  const sendRepairMessage = async () => {
+    const message = chatInput.trim();
+    if (!message || chatLoading) return;
+    const nextMessages = [...chatMessages, { role: "user" as const, text: message }];
+    setChatMessages(nextMessages); setChatInput(""); setChatError(""); setChatLoading(true);
+    try {
+      const response = await fetch("/api/repair-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history: chatMessages.slice(-8), findings }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "The repair assistant could not respond.");
+      setChatMessages([...nextMessages, { role: "assistant", text: String(data.reply || "I could not prepare a response.") }]);
+    } catch (e) { setChatError(e instanceof Error ? e.message : "Please try again."); }
+    finally { setChatLoading(false); }
+  };
+
+  const runAnalysis = async () => {
     if (!file) return;
     setLoading(true); setError(""); setAnalysis(""); setFindings(null); setModelUsed(""); setFallbackUsed(false);
     try {
