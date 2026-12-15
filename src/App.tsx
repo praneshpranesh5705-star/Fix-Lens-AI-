@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { Activity, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle } from "lucide-react";
+import { Activity, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle, Send, MessageCircle } from "lucide-react";
 
 type Scan = { name: string; date: string; analysis?: string };
-type Findings = {
+type ChatMessage = { role: "user" | "assistant"; text: string };\ntype Findings = {
   assetType?: string;
   visibleCondition?: string;
   issueDetected?: boolean;
@@ -29,7 +29,7 @@ export default function App() {
   const [modelUsed, setModelUsed] = useState("");
   const [fallbackUsed, setFallbackUsed] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);\n  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);\n  const [chatInput, setChatInput] = useState("");\n  const [chatLoading, setChatLoading] = useState(false);\n  const [chatError, setChatError] = useState("");
 
   const selectFile = (f?: File) => {
     if (!f) return;
@@ -39,7 +39,7 @@ export default function App() {
     setFile(f); setPreview(URL.createObjectURL(f)); setAnalysis(""); setFindings(null); setModelUsed(""); setFallbackUsed(false); setError(""); setPage("AI Scanner");
   };
 
-  const runAnalysis = async () => {
+  const sendRepairMessage = async () => {\n    const message = chatInput.trim();\n    if (!message || chatLoading) return;\n    const nextMessages = [...chatMessages, { role: "user" as const, text: message }];\n    setChatMessages(nextMessages); setChatInput(""); setChatError(""); setChatLoading(true);\n    try {\n      const response = await fetch("/api/repair-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, history: chatMessages.slice(-8), findings }) });\n      const data = await response.json();\n      if (!response.ok) throw new Error(data.error || "The repair assistant could not respond.");\n      setChatMessages([...nextMessages, { role: "assistant", text: String(data.reply || "I could not prepare a response.") }]);\n    } catch (e) { setChatError(e instanceof Error ? e.message : "Please try again."); }\n    finally { setChatLoading(false); }\n  };\n\n  const runAnalysis = async () => {
     if (!file) return;
     setLoading(true); setError(""); setAnalysis(""); setFindings(null); setModelUsed(""); setFallbackUsed(false);
     try {
@@ -106,7 +106,22 @@ export default function App() {
             </div> : <pre>{analysis}</pre>}
             <p className="reportFoot">AI-generated visual guidance can be inaccurate. It is not a substitute for professional inspection.</p></div>}
         </div>}
-        {page === "Repair Assistant" && <div className="panel"><h3><Wrench/> Repair Assistant</h3><div className="notice"><b>Safety first</b><p>Disconnect power before inspecting electrical equipment. For hazardous, pressurized, or high-voltage systems, contact a qualified technician.</p></div><p className="muted">Run an image inspection first. Context-aware repair conversation will be added in a later phase.</p><button className="primary" onClick={()=>setPage("AI Scanner")}>Open AI Scanner</button></div>}
+        {page === "Repair Assistant" && <div className="repairWorkspace">
+          <div className="panel repairIntro"><div className="repairIcon"><MessageCircle/></div><div><h3>Interactive Repair Assistant</h3><p className="muted">{findings ? `Context connected: ${findings.assetType || "latest inspection"} · ${findings.severity || "Severity not assessed"} severity` : "No current inspection attached. You can still ask general repair questions."}</p></div></div>
+          <div className="notice"><b>Safety first</b><p>For electrical hazards, structural damage, gas leaks, pressurized equipment or vehicle safety systems, stop work and contact a qualified professional. AI guidance cannot replace an on-site inspection.</p></div>
+          {!findings && <div className="contextHint"><b>Tip:</b> Run an image inspection first to let the assistant use its findings as context. <button className="textButton" onClick={()=>setPage("AI Scanner")}>Open AI Scanner</button></div>}
+          <div className="chatPanel">
+            <div className="chatHeader"><div><b>FixLens AI</b><small>Inspection-aware troubleshooting</small></div><span className="onlineDot">● ONLINE</span></div>
+            <div className="chatMessages">
+              {!chatMessages.length && <div className="chatWelcome"><MessageCircle size={30}/><b>What would you like to understand?</b><p>Ask about possible causes, safe checks, maintenance, or when to contact a technician.</p><div className="suggestions"><button onClick={()=>setChatInput("Explain the inspection findings in simple terms.")}>Explain my findings</button><button onClick={()=>setChatInput("What safe checks can I do next?")}>Safe next checks</button><button onClick={()=>setChatInput("When should I contact a professional?")}>When to call a professional</button></div></div>}
+              {chatMessages.map((m,i)=><div className={`chatBubble ${m.role}`} key={i}><small>{m.role === "user" ? "YOU" : "FIXLENS AI"}</small><p>{m.text}</p></div>)}
+              {chatLoading && <div className="chatBubble assistant"><small>FIXLENS AI</small><p><LoaderCircle className="spin"/> Preparing guidance…</p></div>}
+            </div>
+            {chatError && <div className="error">{chatError}</div>}
+            <div className="chatComposer"><textarea value={chatInput} onChange={e=>setChatInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendRepairMessage();}}} placeholder="Ask a repair or troubleshooting question…" maxLength={1500}/><button className="primary" disabled={!chatInput.trim() || chatLoading} onClick={sendRepairMessage}><Send size={16}/> Send</button></div>
+            <p className="chatFoot">Avoid sharing passwords, personal data, or sensitive information. Verify important repairs with a qualified technician.</p>
+          </div>
+        </div>}
         {page === "Scan History" && <div className="panel"><h3>Inspection history</h3>{scans.map((s,i)=><details className="historyItem" key={i}><summary><ImageIcon size={17}/><b>{s.name}</b><small>{s.date}</small></summary>{s.analysis && <pre>{s.analysis}</pre>}</details>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
       </section>
       <footer>FIXLENS AI · PHASE 2 · GEMINI VISION <span>BUILT FOR CLEARER DECISIONS</span></footer>
