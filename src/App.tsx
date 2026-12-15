@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { supabase, supabaseConfigured } from "./lib/supabase";
 import { Activity, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle, Send, MessageCircle } from "lucide-react";
 
-type Scan = { name: string; date: string; analysis?: string };
+type Scan = { id?: string; name: string; date: string; analysis?: string };
 type ChatMessage = { role: "user" | "assistant"; text: string };
 type Findings = {
   assetType?: string;
@@ -35,6 +37,60 @@ export default function App() {
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
+  const [user, setUser] = useState<User | null>(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null));
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !user) return;
+    let cancelled = false;
+    setCloudBusy(true);
+    supabase.from("inspections").select("id,image_name,created_at,report").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) { setAuthError("Could not load cloud history: " + error.message); return; }
+        const cloudScans = (data || []).map((row: any) => ({ id: row.id, name: row.image_name || row.asset_name || "Inspection", date: new Date(row.created_at).toLocaleString(), analysis: typeof row.report?.analysis === "string" ? row.report.analysis : JSON.stringify(row.report || {}) }));
+        setScans(cloudScans);
+      }).finally(() => { if (!cancelled) setCloudBusy(false); });
+    return () => { cancelled = true; };
+  }, [user]);
+
+  const handleAuth = async () => {
+    if (!supabase) return;
+    setAuthBusy(true); setAuthError(""); setAuthNotice("");
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword, options: { data: { display_name: authName.trim() } } });
+        if (error) throw error;
+        if (!data.session) setAuthNotice("Account created. Check your email to confirm your address, then sign in.");
+        else setAuthNotice("Your account is ready.");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
+        if (error) throw error;
+      }
+    } catch (e) { setAuthError(e instanceof Error ? e.message : "Authentication failed."); }
+    finally { setAuthBusy(false); }
+  };
+
+  const saveInspectionToCloud = async (report: string, reportFindings: Findings | null, imageName: string) => {
+    if (!supabase || !user) return;
+    const { error } = await supabase.from("inspections").insert({ user_id: user.id, image_name: imageName, asset_name: reportFindings?.assetType || "Visual inspection", severity: reportFindings?.severity || null, report: { analysis: report, findings: reportFindings } });
+    if (error) setError("Analysis completed, but cloud save failed: " + error.message);
+  };
 
   const selectFile = (f?: File) => {
     if (!f) return;
@@ -86,6 +142,7 @@ export default function App() {
       const next = [{ name: file.name, date: new Date().toLocaleString(), analysis: report }, ...scans].slice(0, 20);
       setScans(next);
       localStorage.setItem("fixlens-scans", JSON.stringify(next));
+      await saveInspectionToCloud(report, data.findings && typeof data.findings === "object" ? data.findings as Findings : null, file.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
     } finally { setLoading(false); }
@@ -95,11 +152,11 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><span className="brandIcon"><ScanLine/></span><div><b>fixlens<span>ai</span></b><small>VISUAL INTELLIGENCE</small></div></div>
       <p className="eyebrow">WORKSPACE</p>
-      {["Overview", "AI Scanner", "Repair Assistant", "Scan History"].map((p, i) => <button className={page === p ? "nav active" : "nav"} onClick={() => setPage(p)} key={p}>{[<Activity/>,<ScanLine/>,<Wrench/>,<History/>][i]}{p}</button>)}
-      <div className="sideFoot"><b>Starter workspace</b><small>Free development mode</small></div>
+      {["Overview", "AI Scanner", "Repair Assistant", "Scan History", "Account"].map((p, i) => <button className={page === p ? "nav active" : "nav"} onClick={() => setPage(p)} key={p}>{[<Activity/>,<ScanLine/>,<Wrench/>,<History/>,<ShieldCheck/>][i]}{p}</button>)}
+      <div className="sideFoot"><b>{user ? user.email : "Guest workspace"}</b><small>{user ? "Cloud sync enabled" : "Local history only"}</small></div>
     </aside>
     <main>
-      <header><span>Workspace / <b>{page}</b></span><label>● SYSTEM READY</label></header>
+      <header><span>Workspace / <b>{page}</b></span><label>{user ? "● ACCOUNT SYNCED" : "● GUEST MODE"}</label></header>
       <section className="content">
         <div className="heading"><div><p className="eyebrow">FIXLENS CONTROL CENTER</p><h1>{page === "Overview" ? "See the problem." : page}</h1><p className="muted">Visual diagnostics, intelligent insights, and repair workflows.</p></div><button className="primary" onClick={() => setPage("AI Scanner")}>New scan <ArrowUpRight size={16}/></button></div>
         {page === "Overview" && <>
@@ -141,7 +198,12 @@ export default function App() {
             <p className="chatFoot">Avoid sharing passwords, personal data, or sensitive information. Verify important repairs with a qualified technician.</p>
           </div>
         </div>}
-        {page === "Scan History" && <div className="panel"><h3>Inspection history</h3>{scans.map((s,i)=><details className="historyItem" key={i}><summary><ImageIcon size={17}/><b>{s.name}</b><small>{s.date}</small></summary>{s.analysis && <pre>{s.analysis}</pre>}</details>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
+        {page === "Account" && <div className="accountGrid">
+          <div className="panel"><p className="eyebrow">PERSONAL WORKSPACE</p><h3>{user ? "Your account" : "Sign in to FixLens AI"}</h3>
+            {!supabaseConfigured ? <div className="error">Cloud authentication is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to the Vercel project, then redeploy.</div> : user ? <><p className="muted">Signed in as {user.email}. Your inspection reports can sync across devices.</p><div className="stats accountStats"><article><small>Cloud inspections</small><strong>{scans.length}</strong><span>Private to your account</span></article><article><small>Sync status</small><strong>{cloudBusy ? "Syncing" : "Ready"}</strong><span>Supabase database</span></article></div><button className="secondary" onClick={async()=>{await supabase?.auth.signOut();setScans([]);setPage("Overview");}}>Sign out</button></> : <><div className="authTabs"><button className={authMode==="signin"?"active":""} onClick={()=>{setAuthMode("signin");setAuthError("");setAuthNotice("");}}>Sign in</button><button className={authMode==="signup"?"active":""} onClick={()=>{setAuthMode("signup");setAuthError("");setAuthNotice("");}}>Create account</button></div>{authMode==="signup" && <label className="authField">Name<input value={authName} onChange={e=>setAuthName(e.target.value)} placeholder="Your name"/></label>}<label className="authField">Email<input type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/></label><label className="authField">Password<input type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 6 characters"/></label><button className="primary" disabled={authBusy||!authEmail||authPassword.length<6||(authMode==="signup"&&!authName.trim())} onClick={handleAuth}>{authBusy?"Please wait…":authMode==="signup"?"Create account":"Sign in"}</button>{authNotice&&<p className="safe">{authNotice}</p>}{authError&&<div className="error">{authError}</div>}</>}
+          </div><div className="panel"><h3>Cloud scan history</h3><p className="muted">Sign in to keep inspection reports attached to your account. Only your account can read or delete its records.</p>{user ? <p>{cloudBusy?"Loading your saved inspections…":`${scans.length} inspection(s) loaded from your cloud history.`}</p> : <p className="muted">Your current guest scans remain in this browser until you sign in and run new scans.</p>}</div>
+        </div>}
+        {page === "Scan History" && <div className="panel"><h3>Inspection history {user ? "· Cloud" : "· This device"}</h3>{cloudBusy && <p className="muted">Loading cloud history…</p>}{scans.map((s,i)=><details className="historyItem" key={s.id || i}><summary><ImageIcon size={17}/><b>{s.name}</b><small>{s.date}</small></summary>{s.analysis && <pre>{s.analysis}</pre>}{user && s.id && <button className="secondary" onClick={async()=>{const {error}=await supabase!.from("inspections").delete().eq("id",s.id).eq("user_id",user.id);if(error)setAuthError(error.message);else setScans(prev=>prev.filter(x=>x.id!==s.id));}}>Delete record</button>}</details>)}{!scans.length && <p className="muted">No saved scans yet.</p>}</div>}
       </section>
       <footer>FIXLENS AI · PHASE 2 · GEMINI VISION <span>BUILT FOR CLEARER DECISIONS</span></footer>
     </main>
