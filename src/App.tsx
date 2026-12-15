@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, supabaseConfigured } from "./lib/supabase";
+import { jsPDF } from "jspdf";
 import { Activity, ArrowRight, ArrowUpRight, History, Image as ImageIcon, ScanLine, ShieldCheck, UploadCloud, Wrench, LoaderCircle, AlertTriangle, Send, MessageCircle } from "lucide-react";
 
 type Scan = { id?: string; name: string; date: string; analysis?: string };
@@ -117,6 +118,99 @@ export default function App() {
     finally { setChatLoading(false); }
   };
 
+  const downloadInspectionPdf = async () => {
+    if (!analysis) return;
+    try {
+      const doc = new jsPDF({ unit: "mm", format: "a4" });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 16;
+      const contentWidth = pageWidth - margin * 2;
+      let y = 18;
+      const reportId = "FL-" + Date.now().toString(36).toUpperCase();
+      const addText = (value: string, size = 10, bold = false, color: [number, number, number] = [45, 58, 68]) => {
+        doc.setFont("helvetica", bold ? "bold" : "normal");
+        doc.setFontSize(size);
+        doc.setTextColor(...color);
+        const lines = doc.splitTextToSize(value, contentWidth);
+        const height = lines.length * (size * 0.42) + 2;
+        if (y + height > pageHeight - 16) { doc.addPage(); y = 18; }
+        doc.text(lines, margin, y);
+        y += height;
+      };
+      const section = (heading: string, value?: string | string[]) => {
+        if (!value || (Array.isArray(value) && !value.length)) return;
+        y += 3;
+        addText(heading.toUpperCase(), 9, true, [25, 145, 151]);
+        const textValue = Array.isArray(value) ? value.map((item, index) => (index + 1) + ". " + item).join("\n") : value;
+        addText(textValue, 10);
+      };
+
+      doc.setFillColor(8, 20, 29);
+      doc.rect(0, 0, pageWidth, 42, "F");
+      doc.setTextColor(225, 248, 250);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(19);
+      doc.text("FixLens AI", margin, 18);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(160, 190, 198);
+      doc.text("VISUAL INSPECTION REPORT", margin, 26);
+      doc.text("Report ID: " + reportId, margin, 34);
+      doc.text(new Date().toLocaleString(), pageWidth - margin, 34, { align: "right" });
+      y = 52;
+
+      if (preview) {
+        try {
+          const image = new Image();
+          image.src = preview;
+          await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("Image preview unavailable")); });
+          const canvas = document.createElement("canvas");
+          const scale = Math.min(1, 1200 / image.width);
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          const context = canvas.getContext("2d");
+          if (context) {
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const imageData = canvas.toDataURL("image/jpeg", 0.82);
+            const ratio = canvas.width / canvas.height;
+            const imageWidth = Math.min(76, contentWidth);
+            const imageHeight = imageWidth / ratio;
+            if (y + imageHeight > pageHeight - 18) { doc.addPage(); y = 18; }
+            doc.addImage(imageData, "JPEG", margin, y, imageWidth, Math.min(imageHeight, 70));
+            y += Math.min(imageHeight, 70) + 5;
+          }
+        } catch { addText("Inspection image could not be embedded in this PDF.", 9, false, [120, 120, 120]); }
+      }
+
+      if (findings) {
+        addText(findings.assetType || "Visual inspection", 15, true, [20, 45, 58]);
+        addText("Severity: " + (findings.severity || "Unable to assess"), 10, true, [170, 100, 35]);
+        section("Visible condition", findings.visibleCondition);
+        section("Detected issue", findings.issueTitle || (findings.issueDetected ? "Potential issue detected" : "No clear issue detected"));
+        section("Severity reason", findings.severityReason);
+        section("Visible evidence", findings.evidence);
+        section("Possible causes · not confirmed", findings.possibleCauses);
+        section("Recommended next steps", findings.recommendedActions);
+        section("Professional support", findings.professionalHelp);
+        section("Safety note", findings.safetyNote);
+        if (findings.costEstimate) {
+          const cost = findings.costEstimate.min != null && findings.costEstimate.max != null
+            ? "₹" + findings.costEstimate.min.toLocaleString("en-IN") + " – ₹" + findings.costEstimate.max.toLocaleString("en-IN")
+            : "Not reliably estimable";
+          section("Indicative repair cost · India", cost + ". Confidence: " + (findings.costEstimate.confidence || "Low") + ". " + (findings.costEstimate.basis || "") + " " + (findings.costEstimate.exclusions ? "Exclusions: " + findings.costEstimate.exclusions : ""));
+        }
+      } else {
+        section("AI analysis", analysis);
+      }
+      y += 5;
+      addText("Disclaimer: AI-generated visual guidance can be inaccurate. This report is not a substitute for professional inspection. For hazardous or high-risk work, stop and contact a qualified professional.", 8, false, [105, 105, 105]);
+      doc.save("FixLens-Inspection-" + reportId + ".pdf");
+    } catch (e) {
+      setError(e instanceof Error ? "Could not create PDF: " + e.message : "Could not create the PDF. Please try again.");
+    }
+  };
+
   const runAnalysis = async () => {
     if (!file) return;
     setLoading(true); setError(""); setAnalysis(""); setFindings(null); setModelUsed(""); setFallbackUsed(false);
@@ -169,7 +263,7 @@ export default function App() {
         </>}
         {page === "AI Scanner" && <div className="panel"><h3>Visual inspection</h3><p className="muted">Upload a clear image of the item you want to inspect.</p>{!preview ? <button className="drop" onClick={() => input.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}}><UploadCloud size={34}/><b>Drop an image here or browse</b><small>PNG, JPG, WEBP · Up to 3 MB</small></button> : <div className="preview"><img src={preview} alt="Selected inspection preview"/><div><b>{file?.name}</b><p className="muted">{((file?.size || 0)/1024/1024).toFixed(2)} MB</p><p className="safe"><ShieldCheck size={16}/> Image passed basic upload checks</p><button className="primary" disabled={loading} onClick={runAnalysis}>{loading ? <><LoaderCircle className="spin"/> Analyzing image…</> : <>Analyze with AI <ArrowUpRight size={16}/></>}</button><button className="secondary" disabled={loading} onClick={()=>{setFile(null);setPreview("");setAnalysis("");setFindings(null);setError("");}}>Remove image</button></div></div>}{input && <input ref={input} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>selectFile(e.target.files?.[0])}/>}
           {error && <div className="error"><AlertTriangle size={17}/><span>{error}</span></div>}
-          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">FIXLENS AI · INSPECTION REPORT</p><h3>Inspection findings</h3><small className="muted">Model: {modelUsed}{fallbackUsed ? " · Automatic fallback used" : " · Primary model"}</small></div><button className="primary no-print" onClick={() => window.print()}>Save as PDF <ArrowUpRight size={15}/></button></div>
+          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">FIXLENS AI · INSPECTION REPORT</p><h3>Inspection findings</h3><small className="muted">Model: {modelUsed}{fallbackUsed ? " · Automatic fallback used" : " · Primary model"}</small></div><button className="primary no-print" onClick={downloadInspectionPdf}>Download PDF <ArrowUpRight size={15}/></button></div>
             {findings ? <div className="findings">
               {preview && <img className="reportImage" src={preview} alt="Inspected item"/>}
               <div className="findingTop"><div><small>INSPECTED ASSET</small><h4>{findings.assetType || "Visual inspection"}</h4></div><div className={`severity severity-${(findings.severity || "Unable to assess").toLowerCase().replace(/ /g, "-")}`}>{findings.severity || "Unable to assess"} severity</div></div>
