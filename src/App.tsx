@@ -62,7 +62,7 @@ export default function App() {
     supabase.from("inspections").select("id,image_name,created_at,report").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50)
       .then(({ data, error }) => {
         if (cancelled) return;
-        if (error) { setAuthError("Could not load cloud history: " + error.message); return; }
+        if (error) { setAuthError("Could not load cloud history: " + error.message); setCloudBusy(false); return; }
         const cloudScans = (data || []).map((row: any) => ({ id: row.id, name: row.image_name || row.asset_name || "Inspection", date: new Date(row.created_at).toLocaleString(), analysis: typeof row.report?.analysis === "string" ? row.report.analysis : JSON.stringify(row.report || {}) }));
         setScans(cloudScans);
               if (!cancelled) setCloudBusy(false);
