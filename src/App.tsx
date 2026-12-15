@@ -65,7 +65,10 @@ export default function App() {
         if (error) { setAuthError("Could not load cloud history: " + error.message); return; }
         const cloudScans = (data || []).map((row: any) => ({ id: row.id, name: row.image_name || row.asset_name || "Inspection", date: new Date(row.created_at).toLocaleString(), analysis: typeof row.report?.analysis === "string" ? row.report.analysis : JSON.stringify(row.report || {}) }));
         setScans(cloudScans);
-      }).finally(() => { if (!cancelled) setCloudBusy(false); });
+              if (!cancelled) setCloudBusy(false);
+      }, (loadError) => {
+        if (!cancelled) { setAuthError(loadError instanceof Error ? loadError.message : "Could not load cloud history."); setCloudBusy(false); }
+      });
     return () => { cancelled = true; };
   }, [user]);
 
