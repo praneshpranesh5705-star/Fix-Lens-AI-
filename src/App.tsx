@@ -14,6 +14,7 @@ type Findings = {
   recommendedActions?: string[];
   professionalHelp?: string;
   safetyNote?: string;
+  costEstimate?: { currency?: string; min?: number; max?: number; basis?: string; confidence?: "Low" | "Medium" | "High"; exclusions?: string };
 };
 export default function App() {
   const input = useRef<HTMLInputElement>(null);
@@ -89,8 +90,9 @@ export default function App() {
         </>}
         {page === "AI Scanner" && <div className="panel"><h3>Visual inspection</h3><p className="muted">Upload a clear image of the item you want to inspect.</p>{!preview ? <button className="drop" onClick={() => input.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}}><UploadCloud size={34}/><b>Drop an image here or browse</b><small>PNG, JPG, WEBP · Up to 3 MB</small></button> : <div className="preview"><img src={preview} alt="Selected inspection preview"/><div><b>{file?.name}</b><p className="muted">{((file?.size || 0)/1024/1024).toFixed(2)} MB</p><p className="safe"><ShieldCheck size={16}/> Image passed basic upload checks</p><button className="primary" disabled={loading} onClick={runAnalysis}>{loading ? <><LoaderCircle className="spin"/> Analyzing image…</> : <>Analyze with AI <ArrowUpRight size={16}/></>}</button><button className="secondary" disabled={loading} onClick={()=>{setFile(null);setPreview("");setAnalysis("");setFindings(null);setError("");}}>Remove image</button></div></div>}{input && <input ref={input} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>selectFile(e.target.files?.[0])}/>}
           {error && <div className="error"><AlertTriangle size={17}/><span>{error}</span></div>}
-          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">GEMINI VISION REPORT</p><h3>Inspection findings</h3><small className="muted">Model: {modelUsed}{fallbackUsed ? " · Automatic fallback used" : " · Primary model"}</small></div><span>AI ANALYSIS</span></div>
+          {analysis && <div className="report"><div className="reportTitle"><div><p className="eyebrow">FIXLENS AI · INSPECTION REPORT</p><h3>Inspection findings</h3><small className="muted">Model: {modelUsed}{fallbackUsed ? " · Automatic fallback used" : " · Primary model"}</small></div><button className="primary no-print" onClick={() => window.print()}>Save as PDF <ArrowUpRight size={15}/></button></div>
             {findings ? <div className="findings">
+              {preview && <img className="reportImage" src={preview} alt="Inspected item"/>}
               <div className="findingTop"><div><small>INSPECTED ASSET</small><h4>{findings.assetType || "Visual inspection"}</h4></div><div className={`severity severity-${(findings.severity || "Unable to assess").toLowerCase().replace(/ /g, "-")}`}>{findings.severity || "Unable to assess"} severity</div></div>
               <div className="findingBlock"><small>VISIBLE CONDITION</small><p>{findings.visibleCondition || "No description provided."}</p></div>
               <div className="findingBlock"><small>DETECTED ISSUE</small><p><b>{findings.issueTitle || (findings.issueDetected ? "Potential issue detected" : "No clear issue detected")}</b></p></div>
@@ -100,6 +102,7 @@ export default function App() {
               {findings.recommendedActions?.length ? <div className="findingBlock"><small>RECOMMENDED NEXT STEPS</small><ol>{findings.recommendedActions.map((item, i)=><li key={i}>{item}</li>)}</ol></div> : null}
               {findings.professionalHelp && <div className="findingBlock"><small>PROFESSIONAL SUPPORT</small><p>{findings.professionalHelp}</p></div>}
               {findings.safetyNote && <div className="findingSafety"><AlertTriangle size={17}/><p>{findings.safetyNote}</p></div>}
+              {findings.costEstimate && <div className="costCard"><div><small>INDICATIVE REPAIR COST · INDIA</small><h4>{findings.costEstimate.min && findings.costEstimate.max ? `₹${findings.costEstimate.min.toLocaleString("en-IN")} – ₹${findings.costEstimate.max.toLocaleString("en-IN")}` : "Not reliably estimable"}</h4><span>Confidence: {findings.costEstimate.confidence || "Low"}</span></div><p>{findings.costEstimate.basis || "An image alone is insufficient to determine a reliable repair cost."}</p>{findings.costEstimate.exclusions && <small>Exclusions: {findings.costEstimate.exclusions}</small>}</div>}
             </div> : <pre>{analysis}</pre>}
             <p className="reportFoot">AI-generated visual guidance can be inaccurate. It is not a substitute for professional inspection.</p></div>}
         </div>}
